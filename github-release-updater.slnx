@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Ghru.Cli/Ghru.Cli.csproj" />
+    <Project Path="src/Ghru.Core/Ghru.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Ghru.Core.Tests/Ghru.Core.Tests.csproj" />
+  </Folder>
+</Solution>
