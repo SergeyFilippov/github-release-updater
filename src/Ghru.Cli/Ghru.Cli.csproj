@@ -13,6 +13,20 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <AssemblyName>ghru</AssemblyName>
+    <RootNamespace>Ghru.Cli</RootNamespace>
+  </PropertyGroup>
+
+  <!-- Publish settings for release binaries (see .github/workflows/release.yml).
+       Native AOT is intentionally not used: System.CommandLine 2.0.12 relies on reflection
+       patterns that aren't fully trim/AOT-verified, and JSON uses source-gen already, so the
+       AOT payoff is small relative to the risk of trimming away something reflection needs.
+       PublishSingleFile + SelfContained gives a single portable exe per RID without that risk. -->
+  <PropertyGroup Condition="'$(PublishSingleFile)' == 'true'">
+    <SelfContained>true</SelfContained>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <PublishTrimmed>false</PublishTrimmed>
   </PropertyGroup>
 
 </Project>

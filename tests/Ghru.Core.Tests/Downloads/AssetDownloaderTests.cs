@@ -76,6 +76,13 @@ public class AssetDownloaderTests
         }
     }
 
+    private sealed class SynchronousProgress<T> : IProgress<T>
+    {
+        private readonly Action<T> _handler;
+        public SynchronousProgress(Action<T> handler) => _handler = handler;
+        public void Report(T value) => _handler(value);
+    }
+
     [Fact]
     public async Task DownloadAsync_ReportsProgress()
     {
@@ -87,16 +94,13 @@ public class AssetDownloaderTests
             var downloader = new AssetDownloader(httpClient);
             var destination = Path.Combine(tempDir, "asset.bin");
             var reported = new List<long>();
-            var progress = new Progress<long>(reported.Add);
+            // Use a synchronous IProgress<T> instead of System.Progress<T>: the latter posts
+            // callbacks to the captured SynchronizationContext (typically the thread pool under
+            // xunit), which is fire-and-forget and can be delayed or reordered under load,
+            // making assertions on the final reported value flaky.
+            var progress = new SynchronousProgress<long>(reported.Add);
 
             await downloader.DownloadAsync("https://example.test/asset.bin", destination, progress, CancellationToken.None);
-
-            // Progress<T> posts callbacks to the captured SynchronizationContext asynchronously,
-            // so give pending posts a moment to flush before asserting on the final value.
-            for (var i = 0; i < 20 && (reported.Count == 0 || reported[^1] != 200_000); i++)
-            {
-                await Task.Delay(25);
-            }
 
             Assert.NotEmpty(reported);
             Assert.Equal(200_000, reported[^1]);
