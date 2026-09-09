@@ -16,6 +16,9 @@ rootCommand.Add(AddCommand.Create(configOption));
 rootCommand.Add(RemoveCommand.Create(configOption));
 rootCommand.Add(ListCommand.Create(configOption));
 rootCommand.Add(SetVersionCommand.Create(configOption));
+rootCommand.Add(CheckCommand.Create(configOption));
+rootCommand.Add(DownloadCommand.Create(configOption));
+rootCommand.Add(UpdateCommand.Create(configOption));
 
 var parseResult = rootCommand.Parse(args);
-return parseResult.Invoke();
+return await parseResult.InvokeAsync();
