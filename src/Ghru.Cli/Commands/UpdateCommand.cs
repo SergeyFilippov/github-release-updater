@@ -10,8 +10,10 @@ using System.CommandLine;
 namespace Ghru.Cli.Commands;
 
 /// <summary>
-/// `ghru update [id...]` — downloads and installs the latest matching release for tracked
-/// projects. Prompts for confirmation per project unless --yes is passed (or the project's/
+/// `ghru update [id...]` / `ghru install [id...]` - downloads and installs the latest matching
+/// release for tracked projects. `update` refuses (unless --force) projects that have never been
+/// installed; `install` refuses (unless --force) projects that already have a recorded installed
+/// version. Prompts for confirmation per project unless --yes is passed (or the project's/
 /// defaults' confirmBeforeInstall is false). --dry-run prints the exact installer command
 /// without executing it. --download-only stops after caching the asset.
 /// </summary>
@@ -20,12 +22,20 @@ public static class UpdateCommand
     private const int ExitRateLimited = 3;
     private const int ExitChecksumFailed = 4;
 
-    public static Command Create(Option<string?> configOption)
+    public static Command Create(Option<string?> configOption, InstallMode mode)
     {
+        var isInstall = mode == InstallMode.Install;
+        var commandName = isInstall ? "install" : "update";
+        var commandDescription = isInstall
+            ? "Install the latest matching release for tracked projects that aren't installed yet."
+            : "Download and install the latest matching release for already-installed tracked projects.";
+
         var idsArgument = new Argument<string[]>("ids")
         {
-            Description = "Project ids to update (defaults to all enabled projects).",
-            Arity = ArgumentArity.ZeroOrMore,
+            Description = isInstall
+                ? "Project ids to install."
+                : "Project ids to update (defaults to all enabled projects).",
+            Arity = isInstall ? ArgumentArity.OneOrMore : ArgumentArity.ZeroOrMore,
         };
 
         var yesOption = new Option<bool>("--yes")
@@ -48,6 +58,13 @@ public static class UpdateCommand
             Description = "Fail the update if no checksum is available to verify against.",
         };
 
+        var forceOption = new Option<bool>("--force")
+        {
+            Description = isInstall
+                ? "Reinstall even if a version is already recorded as installed."
+                : "Install even if no version is currently recorded as installed.",
+        };
+
         var tokenOption = new Option<string?>("--token")
         {
             Description = "GitHub token (overrides config/env token resolution).",
@@ -58,13 +75,14 @@ public static class UpdateCommand
             Description = "Override the platform used for asset matching, e.g. 'linux-x64'.",
         };
 
-        var command = new Command("update", "Download and install the latest matching release for tracked projects.")
+        var command = new Command(commandName, commandDescription)
         {
             idsArgument,
             yesOption,
             dryRunOption,
             downloadOnlyOption,
             requireChecksumOption,
+            forceOption,
             tokenOption,
             platformOption,
         };
@@ -76,6 +94,7 @@ public static class UpdateCommand
             var dryRun = parseResult.GetValue(dryRunOption);
             var downloadOnly = parseResult.GetValue(downloadOnlyOption);
             var requireChecksum = parseResult.GetValue(requireChecksumOption);
+            var force = parseResult.GetValue(forceOption);
             var explicitToken = parseResult.GetValue(tokenOption);
             var platformOverride = parseResult.GetValue(platformOption);
             var configPath = parseResult.GetValue(configOption);
@@ -123,7 +142,8 @@ public static class UpdateCommand
 
                 if (!yes && !dryRun && !downloadOnly && config.Defaults.ConfirmBeforeInstall)
                 {
-                    Console.Write($"Install update for '{project.Id}' ({project.Repo})? [y/N] ");
+                    var verb = isInstall ? "Install" : "Install update for";
+                    Console.Write($"{verb} '{project.Id}' ({project.Repo})? [y/N] ");
                     var response = Console.ReadLine();
                     if (!string.Equals(response?.Trim(), "y", StringComparison.OrdinalIgnoreCase))
                     {
@@ -133,7 +153,7 @@ public static class UpdateCommand
                 }
 
                 var outcome = await updateService
-                    .UpdateAsync(project, projectState, platformKey, downloadOnly, dryRun, cancellationToken)
+                    .UpdateAsync(project, projectState, platformKey, mode, force, downloadOnly, dryRun, cancellationToken)
                     .ConfigureAwait(false);
 
                 PrintOutcome(outcome);
@@ -188,6 +208,14 @@ public static class UpdateCommand
                 break;
             case UpdateStatus.RequiresElevationOnWindows:
                 Console.Error.WriteLine($"'{outcome.ProjectId}' requires elevation: {outcome.ErrorMessage}");
+                break;
+            case UpdateStatus.AlreadyInstalled:
+                Console.Error.WriteLine(
+                    $"'{outcome.ProjectId}' is already installed at {outcome.Version} — use 'ghru update {outcome.ProjectId}', or 'ghru install {outcome.ProjectId} --force' to reinstall.");
+                break;
+            case UpdateStatus.NotInstalled:
+                Console.Error.WriteLine(
+                    $"'{outcome.ProjectId}' is not installed — use 'ghru install {outcome.ProjectId}'.");
                 break;
         }
     }

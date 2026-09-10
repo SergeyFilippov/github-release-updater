@@ -18,6 +18,21 @@ public enum UpdateStatus
     InstallFailed,
     InstallTimedOut,
     Error,
+    AlreadyInstalled,
+    NotInstalled,
+}
+
+/// <summary>
+/// Which precondition <see cref="UpdateService.UpdateAsync"/> should enforce on
+/// <see cref="ProjectState.InstalledVersion"/> before proceeding (unless <c>force</c> is set).
+/// </summary>
+public enum InstallMode
+{
+    /// <summary>Refuse if a version is already recorded as installed.</summary>
+    Install,
+
+    /// <summary>Refuse if no version is recorded as installed.</summary>
+    Update,
 }
 
 public sealed record UpdateOutcome(
@@ -55,10 +70,26 @@ public sealed class UpdateService
         ProjectConfig project,
         ProjectState state,
         string platformKey,
+        InstallMode mode,
+        bool force,
         bool downloadOnly,
         bool dryRun,
         CancellationToken cancellationToken)
     {
+        if (!force)
+        {
+            if (mode == InstallMode.Install && !string.IsNullOrEmpty(state.InstalledVersion))
+            {
+                return new UpdateOutcome(
+                    project.Id, UpdateStatus.AlreadyInstalled, state.InstalledVersion, null, null, null);
+            }
+
+            if (mode == InstallMode.Update && string.IsNullOrEmpty(state.InstalledVersion))
+            {
+                return new UpdateOutcome(project.Id, UpdateStatus.NotInstalled, null, null, null, null);
+            }
+        }
+
         var downloadOutcome = await _downloadService
             .DownloadAsync(project, platformKey, explicitTag: null, cancellationToken)
             .ConfigureAwait(false);

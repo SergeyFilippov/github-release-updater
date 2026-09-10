@@ -15,11 +15,16 @@ public class UpdateServiceTests
     {
         private readonly IReadOnlyList<GitHubRelease> _releases;
 
+        public int CallCount { get; private set; }
+
         public FakeGitHubClient(IReadOnlyList<GitHubRelease> releases) => _releases = releases;
 
         public Task<IReadOnlyList<GitHubRelease>> GetReleasesAsync(
-            string repo, bool stableOnly, CancellationToken cancellationToken) =>
-            Task.FromResult(_releases);
+            string repo, bool stableOnly, CancellationToken cancellationToken)
+        {
+            CallCount++;
+            return Task.FromResult(_releases);
+        }
     }
 
     private sealed class FakeDownloader : IAssetDownloader
@@ -39,7 +44,7 @@ public class UpdateServiceTests
         Assets = [new GitHubAsset { Name = assetName, BrowserDownloadUrl = $"https://example.test/{assetName}" }],
     };
 
-    private static (UpdateService Service, string TempDir) BuildService(
+    private static (UpdateService Service, string TempDir, FakeGitHubClient GitHubClient) BuildService(
         GitHubRelease release, FakeProcessRunner processRunner)
     {
         var tempDir = Path.Combine(Path.GetTempPath(), "ghru-tests", Guid.NewGuid().ToString("N"));
@@ -49,7 +54,7 @@ public class UpdateServiceTests
         var service = new UpdateService(
             downloadService, installerRegistry,
             binDir: Path.Combine(tempDir, "bin"), appImageDir: Path.Combine(tempDir, "apps"));
-        return (service, tempDir);
+        return (service, tempDir, gitHubClient);
     }
 
     [Fact]
@@ -57,7 +62,7 @@ public class UpdateServiceTests
     {
         var release = MakeRelease("v1.0.0", "tool.msi");
         var processRunner = new FakeProcessRunner(new ProcessRunResult(0, "", "", false));
-        var (service, tempDir) = BuildService(release, processRunner);
+        var (service, tempDir, _) = BuildService(release, processRunner);
         try
         {
             var project = new ProjectConfig
@@ -70,7 +75,7 @@ public class UpdateServiceTests
             };
             var state = new ProjectState();
 
-            var outcome = await service.UpdateAsync(project, state, "win-x64", downloadOnly: false, dryRun: false, CancellationToken.None);
+            var outcome = await service.UpdateAsync(project, state, "win-x64", InstallMode.Install, force: false, downloadOnly: false, dryRun: false, CancellationToken.None);
 
             Assert.Equal(UpdateStatus.Installed, outcome.Status);
             Assert.Equal("1.0.0", state.InstalledVersion);
@@ -89,7 +94,7 @@ public class UpdateServiceTests
     {
         var release = MakeRelease("v2.0.0", "tool.msi");
         var processRunner = new FakeProcessRunner(new ProcessRunResult(1603, "", "boom", false));
-        var (service, tempDir) = BuildService(release, processRunner);
+        var (service, tempDir, _) = BuildService(release, processRunner);
         try
         {
             var project = new ProjectConfig
@@ -102,7 +107,7 @@ public class UpdateServiceTests
             };
             var state = new ProjectState { InstalledVersion = "1.0.0" };
 
-            var outcome = await service.UpdateAsync(project, state, "win-x64", downloadOnly: false, dryRun: false, CancellationToken.None);
+            var outcome = await service.UpdateAsync(project, state, "win-x64", InstallMode.Update, force: false, downloadOnly: false, dryRun: false, CancellationToken.None);
 
             Assert.Equal(UpdateStatus.InstallFailed, outcome.Status);
             Assert.Equal("1.0.0", state.InstalledVersion);
@@ -121,7 +126,7 @@ public class UpdateServiceTests
     {
         var release = MakeRelease("v1.0.0", "tool.msi");
         var processRunner = new FakeProcessRunner();
-        var (service, tempDir) = BuildService(release, processRunner);
+        var (service, tempDir, _) = BuildService(release, processRunner);
         try
         {
             var project = new ProjectConfig
@@ -133,7 +138,7 @@ public class UpdateServiceTests
             };
             var state = new ProjectState();
 
-            var outcome = await service.UpdateAsync(project, state, "win-x64", downloadOnly: true, dryRun: false, CancellationToken.None);
+            var outcome = await service.UpdateAsync(project, state, "win-x64", InstallMode.Install, force: false, downloadOnly: true, dryRun: false, CancellationToken.None);
 
             Assert.Equal(UpdateStatus.DownloadOnly, outcome.Status);
             Assert.Null(state.InstalledVersion);
@@ -152,7 +157,7 @@ public class UpdateServiceTests
     {
         var release = MakeRelease("v1.0.0", "tool.msi");
         var processRunner = new FakeProcessRunner();
-        var (service, tempDir) = BuildService(release, processRunner);
+        var (service, tempDir, _) = BuildService(release, processRunner);
         try
         {
             var project = new ProjectConfig
@@ -165,7 +170,7 @@ public class UpdateServiceTests
             };
             var state = new ProjectState();
 
-            var outcome = await service.UpdateAsync(project, state, "win-x64", downloadOnly: false, dryRun: true, CancellationToken.None);
+            var outcome = await service.UpdateAsync(project, state, "win-x64", InstallMode.Install, force: false, downloadOnly: false, dryRun: true, CancellationToken.None);
 
             Assert.Equal(UpdateStatus.DryRun, outcome.Status);
             Assert.Contains("msiexec", outcome.CommandLine);
@@ -188,7 +193,7 @@ public class UpdateServiceTests
 
         var release = MakeRelease("v1.0.0", "tool.msi");
         var processRunner = new FakeProcessRunner();
-        var (service, tempDir) = BuildService(release, processRunner);
+        var (service, tempDir, _) = BuildService(release, processRunner);
         try
         {
             var project = new ProjectConfig
@@ -201,7 +206,7 @@ public class UpdateServiceTests
             };
             var state = new ProjectState();
 
-            var outcome = await service.UpdateAsync(project, state, "win-x64", downloadOnly: false, dryRun: false, CancellationToken.None);
+            var outcome = await service.UpdateAsync(project, state, "win-x64", InstallMode.Install, force: false, downloadOnly: false, dryRun: false, CancellationToken.None);
 
             Assert.Equal(UpdateStatus.RequiresElevationOnWindows, outcome.Status);
             Assert.Contains("msiexec", outcome.CommandLine);
@@ -218,7 +223,7 @@ public class UpdateServiceTests
     {
         var release = MakeRelease("v1.0.0", "tool-linux.tar.gz"); // no win-x64 asset -> no eligible release
         var processRunner = new FakeProcessRunner();
-        var (service, tempDir) = BuildService(release, processRunner);
+        var (service, tempDir, _) = BuildService(release, processRunner);
         try
         {
             var project = new ProjectConfig
@@ -229,11 +234,134 @@ public class UpdateServiceTests
             };
             var state = new ProjectState { InstalledVersion = "1.0.0" };
 
-            var outcome = await service.UpdateAsync(project, state, "win-x64", downloadOnly: false, dryRun: false, CancellationToken.None);
+            var outcome = await service.UpdateAsync(project, state, "win-x64", InstallMode.Update, force: false, downloadOnly: false, dryRun: false, CancellationToken.None);
 
             Assert.Equal(UpdateStatus.NoMatchingRelease, outcome.Status);
             Assert.Equal("1.0.0", state.InstalledVersion);
             Assert.Empty(state.History);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task UpdateAsync_InstallModeWithExistingVersion_ReturnsAlreadyInstalledWithoutTouchingStateOrNetwork()
+    {
+        var release = MakeRelease("v2.0.0", "tool.msi");
+        var processRunner = new FakeProcessRunner();
+        var (service, tempDir, gitHubClient) = BuildService(release, processRunner);
+        try
+        {
+            var project = new ProjectConfig
+            {
+                Id = "tool",
+                Repo = "owner/tool",
+                Installer = InstallerKind.Msi,
+                Assets = { ["win-x64"] = new AssetSelector { Match = @"tool\.msi$" } },
+            };
+            var state = new ProjectState { InstalledVersion = "1.0.0" };
+
+            var outcome = await service.UpdateAsync(
+                project, state, "win-x64", InstallMode.Install, force: false, downloadOnly: false, dryRun: false, CancellationToken.None);
+
+            Assert.Equal(UpdateStatus.AlreadyInstalled, outcome.Status);
+            Assert.Equal("1.0.0", outcome.Version);
+            Assert.Equal("1.0.0", state.InstalledVersion);
+            Assert.Empty(state.History);
+            Assert.Equal(0, gitHubClient.CallCount);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task UpdateAsync_InstallModeForceWithExistingVersion_ReinstallsAndOverwritesVersion()
+    {
+        var release = MakeRelease("v2.0.0", "tool.msi");
+        var processRunner = new FakeProcessRunner(new ProcessRunResult(0, "", "", false));
+        var (service, tempDir, _) = BuildService(release, processRunner);
+        try
+        {
+            var project = new ProjectConfig
+            {
+                Id = "tool",
+                Repo = "owner/tool",
+                Installer = InstallerKind.Msi,
+                Elevate = ElevationMode.Never,
+                Assets = { ["win-x64"] = new AssetSelector { Match = @"tool\.msi$" } },
+            };
+            var state = new ProjectState { InstalledVersion = "1.0.0" };
+
+            var outcome = await service.UpdateAsync(
+                project, state, "win-x64", InstallMode.Install, force: true, downloadOnly: false, dryRun: false, CancellationToken.None);
+
+            Assert.Equal(UpdateStatus.Installed, outcome.Status);
+            Assert.Equal("2.0.0", state.InstalledVersion);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task UpdateAsync_UpdateModeWithNoExistingVersion_ReturnsNotInstalledWithoutTouchingStateOrNetwork()
+    {
+        var release = MakeRelease("v1.0.0", "tool.msi");
+        var processRunner = new FakeProcessRunner();
+        var (service, tempDir, gitHubClient) = BuildService(release, processRunner);
+        try
+        {
+            var project = new ProjectConfig
+            {
+                Id = "tool",
+                Repo = "owner/tool",
+                Installer = InstallerKind.Msi,
+                Assets = { ["win-x64"] = new AssetSelector { Match = @"tool\.msi$" } },
+            };
+            var state = new ProjectState();
+
+            var outcome = await service.UpdateAsync(
+                project, state, "win-x64", InstallMode.Update, force: false, downloadOnly: false, dryRun: false, CancellationToken.None);
+
+            Assert.Equal(UpdateStatus.NotInstalled, outcome.Status);
+            Assert.Null(state.InstalledVersion);
+            Assert.Empty(state.History);
+            Assert.Equal(0, gitHubClient.CallCount);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task UpdateAsync_UpdateModeForceWithNoExistingVersion_InstallsAnyway()
+    {
+        var release = MakeRelease("v1.0.0", "tool.msi");
+        var processRunner = new FakeProcessRunner(new ProcessRunResult(0, "", "", false));
+        var (service, tempDir, _) = BuildService(release, processRunner);
+        try
+        {
+            var project = new ProjectConfig
+            {
+                Id = "tool",
+                Repo = "owner/tool",
+                Installer = InstallerKind.Msi,
+                Elevate = ElevationMode.Never,
+                Assets = { ["win-x64"] = new AssetSelector { Match = @"tool\.msi$" } },
+            };
+            var state = new ProjectState();
+
+            var outcome = await service.UpdateAsync(
+                project, state, "win-x64", InstallMode.Update, force: true, downloadOnly: false, dryRun: false, CancellationToken.None);
+
+            Assert.Equal(UpdateStatus.Installed, outcome.Status);
+            Assert.Equal("1.0.0", state.InstalledVersion);
         }
         finally
         {

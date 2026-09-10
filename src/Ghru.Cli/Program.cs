@@ -1,4 +1,5 @@
 using Ghru.Cli.Commands;
+using Ghru.Core.Releases;
 using System.CommandLine;
 
 var configOption = new Option<string?>("--config")
@@ -18,7 +19,8 @@ rootCommand.Add(ListCommand.Create(configOption));
 rootCommand.Add(SetVersionCommand.Create(configOption));
 rootCommand.Add(CheckCommand.Create(configOption));
 rootCommand.Add(DownloadCommand.Create(configOption));
-rootCommand.Add(UpdateCommand.Create(configOption));
+rootCommand.Add(UpdateCommand.Create(configOption, InstallMode.Install));
+rootCommand.Add(UpdateCommand.Create(configOption, InstallMode.Update));
 rootCommand.Add(HistoryCommand.Create(configOption));
 rootCommand.Add(RollbackCommand.Create(configOption));
 rootCommand.Add(CacheCommand.Create(configOption));

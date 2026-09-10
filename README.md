@@ -36,8 +36,9 @@ ghru add cli/cli --id gh \
   --asset win-x64='windows_amd64\.msi$' \
   --asset linux-x64='linux_amd64\.deb$' \
   --asset osx-arm64='macOS_arm64\.zip$'           # track a project, one asset regex per platform
-ghru check                                        # see what's outdated (exit 10 if anything is)
-ghru update gh                                    # download, verify, and install the latest match
+ghru check                                        # see what's outdated or not yet installed (exit 10 if so)
+ghru install gh                                   # first install
+ghru update gh                                    # later, once installed: download, verify, and install the latest match
 ```
 
 ## Config and state locations
@@ -64,9 +65,10 @@ the cache directory are then placed alongside it instead.
 | `ghru remove <id>` | Stop tracking a project (config only; state history is left as-is). |
 | `ghru list` | Show tracked projects and their configured channel/installer. |
 | `ghru set-version <id> <version>` | Manually record the installed version, e.g. for a pre-existing install `ghru` didn't perform. |
-| `ghru check [ids...] [--json]` | Compare the latest matching release against the recorded installed version. Exit `10` if any project is outdated. |
+| `ghru check [ids...] [--json]` | Compare the latest matching release against the recorded installed version. Exit `10` if any project is outdated **or not installed**. |
 | `ghru download <id> [--version <tag>] [--require-checksum]` | Download and verify an asset without installing it. |
-| `ghru update [ids...] [--yes] [--dry-run] [--download-only] [--require-checksum]` | Download, verify, and install. Prompts per project unless `--yes`. `--dry-run` prints the installer command without running it. |
+| `ghru install <id>... [--yes] [--dry-run] [--download-only] [--require-checksum] [--force]` | Download, verify, and install a project that has no recorded installed version. Refuses (exit `1`) if a version is already recorded, unless `--force`. |
+| `ghru update [ids...] [--yes] [--dry-run] [--download-only] [--require-checksum] [--force]` | Download, verify, and install a newer version of an already-installed project. Refuses (exit `1`) never-installed projects unless `--force`. Prompts per project unless `--yes`. `--dry-run` prints the installer command without running it. |
 | `ghru history <id> [--limit N] [--json]` | Show recorded download/install attempts, newest first. |
 | `ghru rollback <id> [--to <version>] [--yes] [--dry-run]` | Reinstall a previously cached, successfully-installed version. Fails (exit `4`) rather than re-downloading if the cached installer file is gone — run `ghru download <id> --version <tag>` first. |
 | `ghru cache prune [--keep N] [--dry-run]` | Delete cached installers no longer needed for the installed version (keeps `N` additional recent versions per project for rollback). |
@@ -82,7 +84,7 @@ Run `ghru <command> --help` for the full flag list of any command.
 | `2` | Usage error (bad arguments). |
 | `3` | GitHub API rate limit hit. |
 | `4` | Checksum verification failed, or (for `rollback`) the cached installer is missing. |
-| `10` | (`check` only) At least one tracked project is outdated. |
+| `10` | (`check` only) At least one tracked project is outdated or not yet installed. |
 
 ## Authentication
 

@@ -112,7 +112,9 @@ public static class CheckCommand
                 return ExitRateLimited;
             }
 
-            return results.Any(r => r.Status == CheckStatus.Outdated) ? ExitOutdated : 0;
+            return results.Any(r => r.Status is CheckStatus.Outdated or CheckStatus.NoInstalledVersion)
+                ? ExitOutdated
+                : 0;
         });
 
         return command;

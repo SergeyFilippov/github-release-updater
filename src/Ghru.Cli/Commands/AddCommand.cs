@@ -105,6 +105,7 @@ public static class AddCommand
             store.Save(config);
 
             Console.WriteLine($"Added project '{resolvedId}' ({repo}).");
+            Console.WriteLine($"Run 'ghru install {resolvedId}' to install it.");
             return 0;
         });
 
