@@ -112,6 +112,7 @@ on a project if its installer doesn't actually need it.
 ```bash
 dotnet build
 dotnet test
+dotnet publish src/Ghru.Cli/Ghru.Cli.csproj -c Release --runtime win-x64 -p:PublishSingleFile=true -o ./publish
 ```
 
 CI (`.github/workflows/ci.yml`) builds and tests on Windows, Linux, and macOS for every
