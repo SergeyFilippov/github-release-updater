@@ -19,10 +19,18 @@ public static class DownloadCacheLayout
     public static string ReleaseDir(string cacheDir, string projectId, string tag) =>
         Path.Combine(cacheDir, "downloads", Sanitize(projectId), Sanitize(tag));
 
+    // Explicit, OS-independent set of characters disallowed in file/directory names.
+    // Path.GetInvalidFileNameChars() is platform-dependent (e.g. Linux/macOS allow ':' and
+    // '?'), which would let unsafe segments through when running on those platforms.
+    private static readonly char[] InvalidChars =
+        Path.GetInvalidFileNameChars()
+            .Concat(new[] { ':', '*', '?', '"', '<', '>', '|' })
+            .Distinct()
+            .ToArray();
+
     private static string Sanitize(string value)
     {
-        var invalid = Path.GetInvalidFileNameChars();
-        var chars = value.Select(c => invalid.Contains(c) ? '_' : c).ToArray();
+        var chars = value.Select(c => InvalidChars.Contains(c) ? '_' : c).ToArray();
         var result = new string(chars);
 
         // Guard against ".." segments and empty results after sanitization.
