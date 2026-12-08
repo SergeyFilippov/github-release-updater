@@ -15,6 +15,7 @@ public enum DownloadStatus
     ChecksumMismatch,
     ChecksumUnavailable,
     Error,
+    Skipped,
 }
 
 public sealed record DownloadOutcome(
@@ -48,8 +49,16 @@ public sealed class DownloadService
         _requireChecksum = requireChecksum;
     }
 
+    /// <param name="shouldDownload">
+    /// Optional gate called with (version, tag) once the release and asset are resolved, before
+    /// anything is downloaded. Returning false yields <see cref="DownloadStatus.Skipped"/>.
+    /// </param>
     public async Task<DownloadOutcome> DownloadAsync(
-        ProjectConfig project, string platformKey, string? explicitTag, CancellationToken cancellationToken)
+        ProjectConfig project,
+        string platformKey,
+        string? explicitTag,
+        CancellationToken cancellationToken,
+        Func<string, string, bool>? shouldDownload = null)
     {
         try
         {
@@ -75,6 +84,12 @@ public sealed class DownloadService
             {
                 return new DownloadOutcome(
                     DownloadStatus.NoAssetForPlatform, version, release.TagName, null, null, null, null);
+            }
+
+            if (shouldDownload is not null && !shouldDownload(version, release.TagName))
+            {
+                return new DownloadOutcome(
+                    DownloadStatus.Skipped, version, release.TagName, asset.Name, null, null, null);
             }
 
             var destinationPath = DownloadCacheLayout.AssetPath(
