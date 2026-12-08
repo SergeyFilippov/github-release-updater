@@ -13,8 +13,9 @@ namespace Ghru.Cli.Commands;
 /// `ghru update [id...]` / `ghru install [id...]` - downloads and installs the latest matching
 /// release for tracked projects. `update` refuses (unless --force) projects that have never been
 /// installed; `install` refuses (unless --force) projects that already have a recorded installed
-/// version. Prompts for confirmation per project unless --yes is passed (or the project's/
-/// defaults' confirmBeforeInstall is false). --dry-run prints the exact installer command
+/// version. `update` skips projects whose installed version is already equal to or newer than the
+/// latest release (unless --force). Prompts [Y/n] per pending install, showing the versions, unless
+/// --yes is passed (or the defaults' confirmBeforeInstall is false). --dry-run prints the exact installer command
 /// without executing it. --download-only stops after caching the asset.
 /// </summary>
 public static class UpdateCommand
@@ -140,20 +141,14 @@ public static class UpdateCommand
                     state.Projects[project.Id] = projectState;
                 }
 
+                Func<string?, string, bool>? confirm = null;
                 if (!yes && !dryRun && !downloadOnly && config.Defaults.ConfirmBeforeInstall)
                 {
-                    var verb = isInstall ? "Install" : "Install update for";
-                    Console.Write($"{verb} '{project.Id}' ({project.Repo})? [y/N] ");
-                    var response = Console.ReadLine();
-                    if (!string.Equals(response?.Trim(), "y", StringComparison.OrdinalIgnoreCase))
-                    {
-                        Console.WriteLine($"Skipped '{project.Id}'.");
-                        continue;
-                    }
+                    confirm = (installed, latest) => Confirm(project, installed, latest);
                 }
 
                 var outcome = await updateService
-                    .UpdateAsync(project, projectState, platformKey, mode, force, downloadOnly, dryRun, cancellationToken)
+                    .UpdateAsync(project, projectState, platformKey, mode, force, downloadOnly, dryRun, cancellationToken, confirm)
                     .ConfigureAwait(false);
 
                 PrintOutcome(outcome);
@@ -166,6 +161,22 @@ public static class UpdateCommand
         });
 
         return command;
+    }
+
+    private static bool Confirm(ProjectConfig project, string? installedVersion, string latestVersion)
+    {
+        var change = string.IsNullOrEmpty(installedVersion)
+            ? $"Install '{project.Id}' ({project.Repo}) {latestVersion}"
+            : $"Update '{project.Id}' ({project.Repo}) {installedVersion} -> {latestVersion}";
+
+        Console.Write($"{change}? [Y/n] ");
+        var response = Console.ReadLine()?.Trim();
+
+        // null means stdin is closed (non-interactive); don't install without an answer.
+        return response is not null
+            && (response.Length == 0
+                || string.Equals(response, "y", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(response, "yes", StringComparison.OrdinalIgnoreCase));
     }
 
     private static List<ProjectConfig> SelectProjects(List<ProjectConfig> allProjects, string[] ids)
@@ -217,12 +228,19 @@ public static class UpdateCommand
                 Console.Error.WriteLine(
                     $"'{outcome.ProjectId}' is not installed — use 'ghru install {outcome.ProjectId}'.");
                 break;
+            case UpdateStatus.UpToDate:
+                Console.WriteLine($"'{outcome.ProjectId}' is up to date ({outcome.Version}).");
+                break;
+            case UpdateStatus.Skipped:
+                Console.WriteLine($"Skipped '{outcome.ProjectId}'.");
+                break;
         }
     }
 
     private static int ExitCodeFor(UpdateOutcome outcome) => outcome.Status switch
     {
-        UpdateStatus.Installed or UpdateStatus.DryRun or UpdateStatus.DownloadOnly => 0,
+        UpdateStatus.Installed or UpdateStatus.DryRun or UpdateStatus.DownloadOnly
+            or UpdateStatus.UpToDate or UpdateStatus.Skipped => 0,
         UpdateStatus.ChecksumMismatch or UpdateStatus.ChecksumUnavailable => ExitChecksumFailed,
         UpdateStatus.Error when outcome.ErrorMessage?.Contains("rate limit") == true => ExitRateLimited,
         _ => 1,

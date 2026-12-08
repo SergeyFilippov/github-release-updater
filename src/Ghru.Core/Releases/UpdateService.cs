@@ -2,6 +2,7 @@ using Ghru.Core.Configuration;
 using Ghru.Core.Downloads;
 using Ghru.Core.Installers;
 using Ghru.Core.State;
+using Ghru.Core.Versioning;
 
 namespace Ghru.Core.Releases;
 
@@ -20,6 +21,8 @@ public enum UpdateStatus
     Error,
     AlreadyInstalled,
     NotInstalled,
+    UpToDate,
+    Skipped,
 }
 
 /// <summary>
@@ -49,6 +52,8 @@ public sealed record UpdateOutcome(
 /// <see cref="IInstaller"/>. On successful install, updates <see cref="ProjectState.InstalledVersion"/>
 /// and appends a history entry; on failure, appends a "Failed" history entry without touching
 /// InstalledVersion so a bad update never silently overwrites a known-good recorded version.
+/// In <see cref="InstallMode.Update"/> (without force) nothing is downloaded or installed when the
+/// recorded version is already equal to or newer than the latest release.
 /// </summary>
 public sealed class UpdateService
 {
@@ -66,6 +71,10 @@ public sealed class UpdateService
         _appImageDir = appImageDir;
     }
 
+    /// <param name="confirm">
+    /// Optional confirmation called with (installedVersion, latestVersion) once an install is
+    /// actually pending; returning false yields <see cref="UpdateStatus.Skipped"/>.
+    /// </param>
     public async Task<UpdateOutcome> UpdateAsync(
         ProjectConfig project,
         ProjectState state,
@@ -74,7 +83,8 @@ public sealed class UpdateService
         bool force,
         bool downloadOnly,
         bool dryRun,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<string?, string, bool>? confirm = null)
     {
         if (!force)
         {
@@ -90,12 +100,35 @@ public sealed class UpdateService
             }
         }
 
+        var upToDate = false;
+
+        bool ShouldDownload(string version, string tag)
+        {
+            if (mode == InstallMode.Update && !force && !string.IsNullOrEmpty(state.InstalledVersion))
+            {
+                var relation = VersionComparer.Compare(state.InstalledVersion, version);
+                if (relation is VersionRelation.Equal or VersionRelation.Newer)
+                {
+                    upToDate = true;
+                    return false;
+                }
+            }
+
+            return confirm?.Invoke(state.InstalledVersion, version) ?? true;
+        }
+
         var downloadOutcome = await _downloadService
-            .DownloadAsync(project, platformKey, explicitTag: null, cancellationToken)
+            .DownloadAsync(project, platformKey, explicitTag: null, cancellationToken, ShouldDownload)
             .ConfigureAwait(false);
 
         switch (downloadOutcome.Status)
         {
+            case DownloadStatus.Skipped:
+                return new UpdateOutcome(
+                    project.Id,
+                    upToDate ? UpdateStatus.UpToDate : UpdateStatus.Skipped,
+                    upToDate ? state.InstalledVersion : downloadOutcome.Version,
+                    downloadOutcome.Tag, null, null);
             case DownloadStatus.NoMatchingRelease:
                 return new UpdateOutcome(project.Id, UpdateStatus.NoMatchingRelease, null, null, null, null);
             case DownloadStatus.NoAssetForPlatform:

@@ -259,4 +259,68 @@ public class DownloadServiceTests
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    [Fact]
+    public async Task DownloadAsync_ShouldDownloadReturnsFalse_ReturnsSkippedWithoutDownloading()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "ghru-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var release = MakeRelease("v1.0.0", "tool-windows-amd64.msi");
+            var downloader = new FakeDownloader(_ => "payload");
+            var service = new DownloadService(new FakeGitHubClient([release]), downloader, tempDir, requireChecksum: false);
+            var project = new ProjectConfig
+            {
+                Id = "tool",
+                Repo = "owner/tool",
+                Assets = { ["win-x64"] = new AssetSelector { Match = @"windows-amd64\.msi$" } },
+            };
+            (string Version, string Tag)? gateArgs = null;
+
+            var outcome = await service.DownloadAsync(
+                project, "win-x64", explicitTag: null, CancellationToken.None,
+                shouldDownload: (version, tag) => { gateArgs = (version, tag); return false; });
+
+            Assert.Equal(DownloadStatus.Skipped, outcome.Status);
+            Assert.Equal("1.0.0", outcome.Version);
+            Assert.Equal("v1.0.0", outcome.Tag);
+            Assert.Null(outcome.FilePath);
+            Assert.Equal(("1.0.0", "v1.0.0"), gateArgs);
+            Assert.Empty(downloader.DownloadedUrls);
+            Assert.False(Directory.Exists(tempDir));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task DownloadAsync_ShouldDownloadReturnsTrue_Downloads()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "ghru-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var release = MakeRelease("v1.0.0", "tool-windows-amd64.msi");
+            var downloader = new FakeDownloader(_ => "payload");
+            var service = new DownloadService(new FakeGitHubClient([release]), downloader, tempDir, requireChecksum: false);
+            var project = new ProjectConfig
+            {
+                Id = "tool",
+                Repo = "owner/tool",
+                Assets = { ["win-x64"] = new AssetSelector { Match = @"windows-amd64\.msi$" } },
+            };
+
+            var outcome = await service.DownloadAsync(
+                project, "win-x64", explicitTag: null, CancellationToken.None,
+                shouldDownload: (_, _) => true);
+
+            Assert.Equal(DownloadStatus.Downloaded, outcome.Status);
+            Assert.Single(downloader.DownloadedUrls);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
 }

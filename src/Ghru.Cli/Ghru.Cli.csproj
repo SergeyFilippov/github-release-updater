@@ -5,7 +5,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="System.CommandLine" Version="2.0.12" />
+    <PackageReference Include="System.CommandLine" Version="3.0.0" />
   </ItemGroup>
 
   <PropertyGroup>
@@ -18,7 +18,7 @@
   </PropertyGroup>
 
   <!-- Publish settings for release binaries (see .github/workflows/release.yml).
-       Native AOT is intentionally not used: System.CommandLine 2.0.12 relies on reflection
+       Native AOT is intentionally not used: System.CommandLine 3.0.0 relies on reflection
        patterns that aren't fully trim/AOT-verified, and JSON uses source-gen already, so the
        AOT payoff is small relative to the risk of trimming away something reflection needs.
        PublishSingleFile + SelfContained gives a single portable exe per RID without that risk. -->
